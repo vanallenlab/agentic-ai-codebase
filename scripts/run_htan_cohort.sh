@@ -11,6 +11,9 @@
 # MODELS picks the config sets config/htan/<model>/<COHORT>/*.yaml, run in the order given; the
 # default is every set below (DEFAULT_MODELS). MODEL_DIR=<one set> still works and means MODELS=<that set>.
 # Make more sets with scripts/make_model_configs.py.
+# CONFIG_ROOT (default config/htan) is the folder holding the sets; the ablation arms are sets of
+# config/htan_ablation/<model>/, e.g. CONFIG_ROOT=config/htan_ablation/opus-5-5 MODELS=rna_vision
+# (scripts/htan/ablation/machine_<N>.sh). SESSION_PREFIX (default htan) names the tmux session.
 #
 # Each task goes through scripts/run_htan_task.sh (pre-flight checks, leakage guard, one
 # isolated worker container). Runs are sequential because each worker may use up to 24 GB.
@@ -47,7 +50,9 @@ RUNS_DIR=${RUNS:-$HOME/agent-runs}
 MIN_FREE_GB=${MIN_FREE_GB:-60}
 cd "$REPO"
 
-cfg_dir() { echo "config/htan/$1/$COHORT"; }
+CONFIG_ROOT=${CONFIG_ROOT:-config/htan}
+CONFIG_ROOT=${CONFIG_ROOT%/}
+cfg_dir() { echo "$CONFIG_ROOT/$1/$COHORT"; }
 # Tasks of one model: every config of the cohort, filtered by ONLY / SKIP (task names without .yaml).
 tasks_of() {
     local f t
@@ -94,7 +99,7 @@ finish_last() {
 # Check the model sets up front: a typo in MODELS should fail now, not hours later.
 total=0; todo=0
 for m in $MODELS; do
-    [ -d "$(cfg_dir "$m")" ] || { echo "no configs in $(cfg_dir "$m") (sets: $(ls -d config/htan/*/ | xargs -n1 basename | tr '\n' ' '))"; exit 1; }
+    [ -d "$(cfg_dir "$m")" ] || { echo "no configs in $(cfg_dir "$m") (sets: $(ls -d "$CONFIG_ROOT"/*/ | xargs -n1 basename | tr '\n' ' '))"; exit 1; }
     for t in $(tasks_of "$m"); do
         total=$((total + 1)); [ -f "$(done_marker "$m" "$t")" ] || todo=$((todo + 1))
     done
@@ -119,7 +124,8 @@ if [ "${_IN_SESSION:-0}" = 1 ]; then
     export PATH="$HOME/.local/bin:$PATH"
     STOP=0
     trap 'STOP=1' INT          # Ctrl-c reaches the run (it saves and exits); we then stop the loop
-    SUMMARY=logs/cohort_${COHORT}_$(date +%Y%m%d_%H%M%S).tsv
+    TAG=${SESSION_PREFIX:-htan}; [ "$TAG" = htan ] && TAG= || TAG=${TAG}_
+    SUMMARY=logs/${TAG}cohort_${COHORT}_$(date +%Y%m%d_%H%M%S).tsv
     mkdir -p logs; printf "model\ttask\tstatus\tminutes\n" > "$SUMMARY"
     if ! check_upload; then echo "fix UPLOAD_TO (or unset it) and start again"; echo "press Enter to close"; read -r; exit 1; fi
     for m in $MODELS; do
@@ -167,15 +173,15 @@ if [ "${_IN_SESSION:-0}" = 1 ]; then
 fi
 
 # --- start the tmux session -----------------------------------------------------------
-SESSION=htan_$COHORT
+SESSION=${SESSION_PREFIX:-htan}_$COHORT
 command -v tmux >/dev/null || { echo "tmux is not installed"; exit 1; }
 tmux has-session -t "$SESSION" 2>/dev/null && { echo "tmux session $SESSION already exists (tmux attach -t $SESSION)"; exit 1; }
 echo "$COHORT: $todo of $total task(s) to run, models: $MODELS"
 tmux new-session -d -s "$SESSION" \
-    "cd '$REPO' && _IN_SESSION=1 MODELS='$MODELS' ONLY='${ONLY:-}' SKIP='${SKIP:-}' PRUNE_CHECKPOINTS='${PRUNE_CHECKPOINTS:-0}' UPLOAD_TO='$UPLOAD_TO' MIN_FREE_GB='$MIN_FREE_GB' M3A_WORKER_MEMORY='${M3A_WORKER_MEMORY:-}' M3A_WORKER_CPUS='${M3A_WORKER_CPUS:-}' ALLOW_LOW_MEMORY='${ALLOW_LOW_MEMORY:-0}' DATA_MNT='${DATA_MNT:-}' RUNS='${RUNS:-}' DATA_DEV='${DATA_DEV:-}' bash scripts/run_htan_cohort.sh '$COHORT'"
+    "cd '$REPO' && _IN_SESSION=1 CONFIG_ROOT='$CONFIG_ROOT' SESSION_PREFIX='${SESSION_PREFIX:-htan}' MODELS='$MODELS' ONLY='${ONLY:-}' SKIP='${SKIP:-}' PRUNE_CHECKPOINTS='${PRUNE_CHECKPOINTS:-0}' UPLOAD_TO='$UPLOAD_TO' MIN_FREE_GB='$MIN_FREE_GB' M3A_WORKER_MEMORY='${M3A_WORKER_MEMORY:-}' M3A_WORKER_CPUS='${M3A_WORKER_CPUS:-}' ALLOW_LOW_MEMORY='${ALLOW_LOW_MEMORY:-0}' DATA_MNT='${DATA_MNT:-}' RUNS='${RUNS:-}' DATA_DEV='${DATA_DEV:-}' bash scripts/run_htan_cohort.sh '$COHORT'"
 cat <<EOF
 Started tmux session '$SESSION'.
   tmux attach -t $SESSION     # watch; detach with Ctrl-b then d (Ctrl-c stops the current task and the loop)
-  ls logs/ | grep -i $COHORT  # per-task logs; logs/cohort_${COHORT}_*.tsv is the summary
-  ls output/*/$COHORT/*/DONE  # finished tasks, per model
+  ls logs/ | grep -i $COHORT  # per-task logs; logs/*cohort_${COHORT}_*.tsv is the summary
+  find output -path '*/$COHORT/*/DONE'  # finished tasks
 EOF

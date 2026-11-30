@@ -23,10 +23,16 @@ Task prompts are produced by rule-based edits of the original task files:
 Analysis goals and deliverables are otherwise verbatim. Every variant is
 checked for leftover references to the dropped modality.
 
+Each model's `llm:` block is copied from its main-benchmark set, config/htan/<model>/
+(made by scripts/make_model_configs.py), so an ablation arm differs from that model's main run
+only in the arm itself, capture_telemetry and the plot sentence above.
+
 Usage:
-    python scripts/make_ablation_configs.py                         # all cancers, claude-opus-5-5
+    python scripts/make_ablation_configs.py                         # all cancers, opus-5-5
     python scripts/make_ablation_configs.py --cancers brca          # pilot
-    python scripts/make_ablation_configs.py --model claude-opus-4-6 # another model
+    python scripts/make_ablation_configs.py --arms rna_vision       # one arm, all cancers
+    python scripts/make_ablation_configs.py --models gpt-6-2-sol    # other model sets
+    python scripts/make_ablation_configs.py --models all            # every set in config/htan/
     python scripts/make_ablation_configs.py --check                 # dry run, no writes
 
 Configs go to config/htan_ablation/<model>/<arm>/<cancer>/<task>.yaml, run
@@ -49,16 +55,8 @@ OUT_CONFIGS = REPO / "config" / "htan_ablation"
 OUT_TASKS = REPO / "tasks" / "htan_ablation"
 WANDB_PROJECT = "agentic-ai-htan-ablation"
 
-DEFAULT_MODEL = "claude-opus-5-5"
-
-# Per-model llm settings on top of provider/model/prompt_caching. Models with
-# always-on thinking: room for thinking + reply, explicit effort (never changed
-# mid-run: that would invalidate the prompt cache), readable thinking summaries
-# for the step telemetry (model_thinking).
-MODEL_LLM = {
-    "claude-opus-5-5": {"max_tokens": 64000, "effort": "medium", "thinking_display": "summarized"},
-    "claude-opus-4-6": {},
-}
+DEFAULT_MODEL = "opus-5-5"
+MODEL_SETS = REPO / "config" / "htan"   # main-benchmark sets, one folder per model
 
 MODALITIES = ("multiome", "rna", "atac")
 VISION = {"vision": True, "text": False}
@@ -162,10 +160,12 @@ def _check_leftovers(t: str, modality: str):
 
 
 def make_config(src_cfg: dict, cancer: str, task: str, modality: str, vision: str, task_file: Path,
-                model: str) -> dict:
+                model_set: str) -> dict:
     cfg = dict(src_cfg)
     arm = f"{modality}_{vision}"
-    short = model.removeprefix("claude-")
+    short = model_set
+    model_cfg = yaml.safe_load((MODEL_SETS / model_set / cancer / f"{task}.yaml").read_text())
+    model = model_cfg["llm"]["model"]
     cfg["task_file"] = str(task_file.relative_to(REPO))
     if modality == "rna":
         cfg.pop("scatac_data_path", None)
@@ -177,17 +177,21 @@ def make_config(src_cfg: dict, cancer: str, task: str, modality: str, vision: st
     cfg["capture_telemetry"] = False
     cfg["send_images"] = VISION[vision]
     cfg["output_base_dir"] = f"output/htan_ablation/{short}/{arm}/{cancer}/{task}/"
-    cfg["llm"] = {"provider": "anthropic", "model": model, "prompt_caching": True, **MODEL_LLM[model]}
+    cfg["llm"] = model_cfg["llm"]
     cfg["logging"] = {**(src_cfg.get("logging") or {}), "project": WANDB_PROJECT, "run_name": None}
     cfg["ablation"] = {"model": model, "arm": arm, "modality": modality, "images": VISION[vision],
-                       "cancer": cancer, "task": task, "source_config": f"config/htan/opus-4-6/{cancer}/{task}.yaml"}
+                       "cancer": cancer, "task": task, "source_config": f"config/htan/opus-4-6/{cancer}/{task}.yaml",
+                       "model_config": f"config/htan/{model_set}/{cancer}/{task}.yaml"}
     return cfg
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cancers", nargs="*", help="cancer types to generate (default: all)")
-    ap.add_argument("--model", default=DEFAULT_MODEL, choices=sorted(MODEL_LLM), help="model to run")
+    sets = sorted(p.name for p in MODEL_SETS.iterdir() if p.is_dir() and p.name != "opus-4-6")
+    ap.add_argument("--models", nargs="*", default=[DEFAULT_MODEL],
+                    help=f"model sets from config/htan/, or 'all' ({' '.join(sets)})")
+    ap.add_argument("--arms", nargs="*", help="arms to generate, e.g. rna_vision (default: all)")
     ap.add_argument("--check", action="store_true", help="validate rewrites only; write nothing")
     args = ap.parse_args()
 
@@ -197,6 +201,17 @@ def main():
         if unknown:
             sys.exit(f"unknown cancer types: {sorted(unknown)} (have {cancers})")
         cancers = sorted(args.cancers)
+
+    arms = [f"{m}_{v}" for m in MODALITIES for v in VISION]
+    if args.arms:
+        unknown = set(args.arms) - set(arms)
+        if unknown:
+            sys.exit(f"unknown arms: {sorted(unknown)} (have {arms})")
+
+    models = sets if args.models == ["all"] else args.models
+    unknown = set(models) - set(sets)
+    if unknown:
+        sys.exit(f"unknown model sets: {sorted(unknown)} (have {sets})")
 
     n_cfg, errors, notes = 0, [], []
     for cancer in cancers:
@@ -211,6 +226,8 @@ def main():
                              "adata_atac_backed (kept as in the original)")
             for modality in MODALITIES:
                 for vision in VISION:
+                    if args.arms and f"{modality}_{vision}" not in args.arms:
+                        continue
                     try:
                         variant = text if modality == "multiome" else rewrite(text, modality)
                         variant = rewrite_plots(variant, VISION[vision])
@@ -221,20 +238,23 @@ def main():
                     if not args.check:
                         task_file.parent.mkdir(parents=True, exist_ok=True)
                         task_file.write_text(variant)
-                    cfg = make_config(src_cfg, cancer, task, modality, vision, task_file, args.model)
-                    out = OUT_CONFIGS / args.model.removeprefix("claude-") / f"{modality}_{vision}" / cancer / f"{task}.yaml"
-                    if not args.check:
-                        out.parent.mkdir(parents=True, exist_ok=True)
-                        out.write_text(f"# Generated by scripts/make_ablation_configs.py from "
-                                       f"{cfg['ablation']['source_config']}; do not edit by hand.\n"
-                                       + yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
-                    n_cfg += 1
+                    for model_set in models:
+                        cfg = make_config(src_cfg, cancer, task, modality, vision, task_file, model_set)
+                        out = OUT_CONFIGS / model_set / f"{modality}_{vision}" / cancer / f"{task}.yaml"
+                        if not args.check:
+                            out.parent.mkdir(parents=True, exist_ok=True)
+                            out.write_text(f"# Generated by scripts/make_ablation_configs.py from "
+                                           f"{cfg['ablation']['source_config']} and "
+                                           f"{cfg['ablation']['model_config']}; do not edit by hand.\n"
+                                           + yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
+                        n_cfg += 1
 
     for n in notes:
         print("note:", n)
     for e in errors:
         print("ERROR:", e, file=sys.stderr)
-    print(f"{'checked' if args.check else 'wrote'} {n_cfg} configs for {len(cancers)} cancer type(s)"
+    print(f"{'checked' if args.check else 'wrote'} {n_cfg} configs for {len(cancers)} cancer type(s), "
+          f"{len(models)} model set(s)"
           + (f"; {len(errors)} rewrite error(s)" if errors else ""))
     sys.exit(1 if errors else 0)
 

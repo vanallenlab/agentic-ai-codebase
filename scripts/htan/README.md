@@ -1,5 +1,7 @@
 # Running the HTAN cohorts on several machines
 
+(Ablation runs: `ablation/machine_<N>.sh`, see `ablation/README.md`.)
+
 Each `machine_<N>.sh` starts two cohorts at once (each cohort: its tasks one after another, in
 tmux session `htan_<cohort>`), and each session works through every model set in turn:
 opus-5-5, gpt-6-1-terra, glm-5-3-flash, muse-spark-open, muse-glimmer-30b, gpt-6-2-sol, kimi-k3-1-pro.
