@@ -21,7 +21,7 @@ On each machine:
     tmux ls; tmux attach -t abl_<cohort>
 
 Options (environment variables):
-- `ARMS="rna_vision"` (default) picks the arms; the configs must exist
+- `ARMS="rna_vision atac_vision"` (default) picks the arms, run per model in that order; the configs must exist
   (`python scripts/make_ablation_configs.py --models all --arms <arm>`). Arms:
   `{multiome,rna,atac}_{vision,text}`. The main benchmark runs are the multiome_vision baseline.
 - `MODELS="opus-5-5"` runs only those models, in that order.
