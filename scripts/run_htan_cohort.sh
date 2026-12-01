@@ -96,25 +96,6 @@ finish_last() {
     PRUNE_CHECKPOINTS=0 bash scripts/htan/upload_run.sh "$p" "$UPLOAD_TO" || echo "!! upload failed for $1 / $2; local copy kept"
 }
 
-# DONE markers live on this machine (output/ is not in git). With UPLOAD_TO set, markers of tasks
-# finished elsewhere (another VM, a recreated disk) are copied from the bucket first, so a task
-# whose result is already in the bucket is never paid for twice.
-restore_done() {
-    [ -n "$UPLOAD_TO" ] || return 0
-    local m t prefix n=0 f rel
-    for m in $MODELS; do
-        t=""; for t in $(tasks_of "$m"); do break; done; [ -n "$t" ] || continue
-        prefix=$(dirname "$(out_dir "$m" "$t")")          # output/<...>/<cohort>
-        while read -r f; do
-            rel=${f#"$UPLOAD_TO"/}                         # output/<...>/<cohort>/<task>/DONE
-            [ -f "$rel" ] && continue
-            mkdir -p "$(dirname "$rel")" && gcloud storage cp -q "$f" "$rel" >/dev/null 2>&1 && n=$((n + 1))
-        done < <(gcloud storage ls "$UPLOAD_TO/$prefix/*/DONE" 2>/dev/null | grep '^gs://' || true)
-    done
-    [ "$n" = 0 ] || echo "restored $n DONE marker(s) from $UPLOAD_TO (tasks finished on another machine)"
-}
-[ "${_IN_SESSION:-0}" = 1 ] || restore_done
-
 # Check the model sets up front: a typo in MODELS should fail now, not hours later.
 total=0; todo=0
 for m in $MODELS; do
