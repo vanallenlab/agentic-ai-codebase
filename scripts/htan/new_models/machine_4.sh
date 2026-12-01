@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# New models (Gemini 4 Argon, Gemma 4 31B, Grok 4.7) and the Opus 4.6 rerun, machine 4 of 5: cohorts hnsc + skcm
+# (same split and worker memory caps as scripts/htan/machine_4.sh), each in tmux session new_<cohort>.
+# Each session runs the main benchmark for the four model sets, then their ablation arms
+# (RNA only, ATAC only). It first waits for that cohort's ablation session (abl_<cohort>) to finish,
+# so it can be started while the ablation is still running. Finished tasks are skipped; re-running resumes.
+#   DRY_RUN=1 bash scripts/htan/new_models/machine_4.sh        # pre-flight checks only
+#   ARMS=none bash scripts/htan/new_models/machine_4.sh        # main benchmark only
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); R=$D/../..
+source "$D/common.sh"
+WAIT_FOR_SESSION=abl_hnsc M3A_WORKER_MEMORY=24g M3A_WORKER_CPUS=7 bash "$R/run_htan_cohort.sh" hnsc || echo "!! $? from that cohort"
+WAIT_FOR_SESSION=abl_skcm M3A_WORKER_MEMORY=24g M3A_WORKER_CPUS=7 bash "$R/run_htan_cohort.sh" skcm || echo "!! $? from that cohort"

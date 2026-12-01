@@ -1,0 +1,25 @@
+# New models: Gemini 4 Argon, Gemma 4 31B, Grok 4.7, and the Opus 4.6 rerun
+
+Same 5-machine layout as `scripts/htan/` and `scripts/htan/ablation/`. Each `machine_<N>.sh` starts
+two cohorts in tmux sessions `new_<cohort>`. Each session runs, one task after another:
+
+1. the main benchmark (`config/htan/<model>/`) for gemini-4-argon, gemma-4-31b-it, grok-4-7, opus-4-6-reruns;
+2. the ablation arms (`config/htan_ablation/<model>/{rna_vision,atac_vision}/`) for the same models.
+
+A session first waits until that cohort's ablation session (`abl_<cohort>`) has finished, so it can be
+started while the ablation is still running; it then never shares the machine's memory with it.
+
+    git pull
+    DRY_RUN=1 bash scripts/htan/new_models/machine_<N>.sh
+    bash scripts/htan/new_models/machine_<N>.sh
+    tmux ls; tmux attach -t new_<cohort>
+
+Options: `MODELS=` (a subset of the four), `ARMS=` (default `rna_vision atac_vision`; `ARMS=none` = main
+benchmark only), and the ones in `scripts/run_htan_cohort.sh`. Finished tasks
+(`output/<model>/...` and `output/htan_ablation/<model>/...` DONE markers on the machine) are skipped.
+`opus-4-6-reruns` is Opus 4.6 on the current harness with the Opus 5.5 settings (effort medium, adaptive
+thinking, prompt caching), output in `output/opus-4-6-reruns/`; the paper's Opus 4.6 runs (`config/htan/opus-4-6/`)
+are untouched. Made with `scripts/make_model_configs.py --provider anthropic --model claude-opus-4-6 --dir opus-4-6-reruns`
+(needs `ANTHROPIC_API_KEY`). The other three go through OpenRouter (`OPENROUTER_API_KEY`); configs made with
+`scripts/make_model_configs.py --provider openrouter --model {google/gemini-4-argon,google/gemma-4-31b-it,x-ai/grok-4.7}`
+and `scripts/make_ablation_configs.py --models gemini-4-argon gemma-4-31b-it grok-4-7 opus-4-6-reruns --arms rna_vision atac_vision`.

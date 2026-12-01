@@ -1,6 +1,7 @@
 # Running the HTAN cohorts on several machines
 
-(Ablation runs: `ablation/machine_<N>.sh`, see `ablation/README.md`.)
+(Ablation runs: `ablation/machine_<N>.sh`, see `ablation/README.md`. Gemini 4 Argon, Gemma 4 31B and
+Grok 4.7, main runs and ablations: `new_models/machine_<N>.sh`, see `new_models/README.md`.)
 
 Each `machine_<N>.sh` starts two cohorts at once (each cohort: its tasks one after another, in
 tmux session `htan_<cohort>`), and each session works through every model set in turn:

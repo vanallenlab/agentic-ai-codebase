@@ -14,6 +14,8 @@
 # CONFIG_ROOT (default config/htan) is the folder holding the sets; the ablation arms are sets of
 # config/htan_ablation/<model>/, e.g. CONFIG_ROOT=config/htan_ablation/opus-5-5 MODELS=rna_vision
 # (scripts/htan/ablation/machine_<N>.sh). SESSION_PREFIX (default htan) names the tmux session.
+# WAIT_FOR_SESSION=<tmux session>: the new session first waits until that session's loop has
+# finished (its "press Enter to close" line), so two cohorts never share the memory of one machine.
 #
 # Each task goes through scripts/run_htan_task.sh (pre-flight checks, leakage guard, one
 # isolated worker container). Runs are sequential because each worker may use up to 24 GB.
@@ -41,7 +43,7 @@
 set -euo pipefail
 
 # Claude first (already done on the 5 machines, so skipped), then the cheaper / faster models.
-DEFAULT_MODELS="opus-5-5 gpt-6-1-terra glm-5-3-flash muse-spark-open muse-glimmer-30b gpt-6-2-sol kimi-k3-1-pro"
+DEFAULT_MODELS="opus-5-5 gpt-6-1-terra glm-5-3-flash muse-spark-open muse-glimmer-30b gpt-6-2-sol kimi-k3-1-pro gemini-4-argon gemma-4-31b-it grok-4-7 opus-4-6-reruns"
 
 COHORT=${1:?usage: run_htan_cohort.sh COHORT  (brca cesc coadread gbm hgsoc hnsc mm paad skcm ucec)}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -122,6 +124,14 @@ fi
 if [ "${_IN_SESSION:-0}" = 1 ]; then
     eval "$(grep -E '^export (ANTHROPIC_API_KEY|OPENAI_API_KEY|OPENROUTER_API_KEY|NCBI_API_KEY|WANDB_API_KEY)=' ~/.bashrc || true)"
     export PATH="$HOME/.local/bin:$PATH"
+    if [ -n "${WAIT_FOR_SESSION:-}" ]; then
+        echo "waiting for tmux session $WAIT_FOR_SESSION to finish (checked every 5 min; Ctrl-c to give up)"
+        while tmux has-session -t "$WAIT_FOR_SESSION" 2>/dev/null \
+              && ! tmux capture-pane -p -t "$WAIT_FOR_SESSION" -S -30 | grep -q "press Enter to close"; do
+            sleep 300
+        done
+        echo "$WAIT_FOR_SESSION has finished ($(date '+%F %T')), starting"
+    fi
     STOP=0
     trap 'STOP=1' INT          # Ctrl-c reaches the run (it saves and exits); we then stop the loop
     TAG=${SESSION_PREFIX:-htan}; [ "$TAG" = htan ] && TAG= || TAG=${TAG}_
@@ -178,7 +188,7 @@ command -v tmux >/dev/null || { echo "tmux is not installed"; exit 1; }
 tmux has-session -t "$SESSION" 2>/dev/null && { echo "tmux session $SESSION already exists (tmux attach -t $SESSION)"; exit 1; }
 echo "$COHORT: $todo of $total task(s) to run, models: $MODELS"
 tmux new-session -d -s "$SESSION" \
-    "cd '$REPO' && _IN_SESSION=1 CONFIG_ROOT='$CONFIG_ROOT' SESSION_PREFIX='${SESSION_PREFIX:-htan}' MODELS='$MODELS' ONLY='${ONLY:-}' SKIP='${SKIP:-}' PRUNE_CHECKPOINTS='${PRUNE_CHECKPOINTS:-0}' UPLOAD_TO='$UPLOAD_TO' MIN_FREE_GB='$MIN_FREE_GB' M3A_WORKER_MEMORY='${M3A_WORKER_MEMORY:-}' M3A_WORKER_CPUS='${M3A_WORKER_CPUS:-}' ALLOW_LOW_MEMORY='${ALLOW_LOW_MEMORY:-0}' DATA_MNT='${DATA_MNT:-}' RUNS='${RUNS:-}' DATA_DEV='${DATA_DEV:-}' bash scripts/run_htan_cohort.sh '$COHORT'"
+    "cd '$REPO' && _IN_SESSION=1 CONFIG_ROOT='$CONFIG_ROOT' SESSION_PREFIX='${SESSION_PREFIX:-htan}' WAIT_FOR_SESSION='${WAIT_FOR_SESSION:-}' MODELS='$MODELS' ONLY='${ONLY:-}' SKIP='${SKIP:-}' PRUNE_CHECKPOINTS='${PRUNE_CHECKPOINTS:-0}' UPLOAD_TO='$UPLOAD_TO' MIN_FREE_GB='$MIN_FREE_GB' M3A_WORKER_MEMORY='${M3A_WORKER_MEMORY:-}' M3A_WORKER_CPUS='${M3A_WORKER_CPUS:-}' ALLOW_LOW_MEMORY='${ALLOW_LOW_MEMORY:-0}' DATA_MNT='${DATA_MNT:-}' RUNS='${RUNS:-}' DATA_DEV='${DATA_DEV:-}' bash scripts/run_htan_cohort.sh '$COHORT'"
 cat <<EOF
 Started tmux session '$SESSION'.
   tmux attach -t $SESSION     # watch; detach with Ctrl-b then d (Ctrl-c stops the current task and the loop)

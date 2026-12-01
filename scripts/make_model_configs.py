@@ -5,6 +5,7 @@ Same tasks, inputs, tools, leakage guard and worker image as config/htan/opus-4-
 `llm:` block, the output folder and (for text-only models) send_images change.
 
     python scripts/make_model_configs.py --provider anthropic  --model claude-opus-5-5
+    python scripts/make_model_configs.py --provider anthropic  --model claude-opus-4-6 --dir opus-4-6-reruns
     python scripts/make_model_configs.py --provider openai     --model gpt-6.2-sol
     python scripts/make_model_configs.py --provider openai     --model gpt-6.1-terra
     python scripts/make_model_configs.py --provider openrouter --model qwen/qwen3.8-27b
@@ -16,6 +17,7 @@ so `MODEL_DIR=<dir> bash scripts/htan/machine_<N>.sh` runs the set.
 
 Per provider (the settings the harness supports are documented in src/llm_client.py):
   anthropic   prompt caching + keep-alive pings (30 min), effort medium, summarized thinking
+              (thinking: adaptive set explicitly on 4.x models, which do not think by default)
   openai      store: false (the conversation is kept locally and nothing is stored at OpenAI;
               billed tokens are the same), reasoning summaries, caching is automatic
   openrouter  routing pinned to up to 3 hosts, picked from OpenRouter's endpoint list:
@@ -42,9 +44,9 @@ MAX_TOKENS = 64000
 # OpenRouter model namespace -> the maker's own host tag (preferred when it serves the model)
 MAKER_HOST = {"qwen": "alibaba", "meta": "meta", "meta-llama": "meta", "mistralai": "mistral",
               "deepseek": "deepseek", "google": "google-ai-studio", "moonshotai": "moonshotai",
-              "z-ai": "z-ai", "minimax": "minimax"}
+              "z-ai": "z-ai", "minimax": "minimax", "x-ai": "xai"}
 LOW_PRECISION = {"fp4", "int4", "fp6", "int6", "mxfp4", "nvfp4"}
-PREMIUM_OR_SPOT = {"fast", "highspeed", "prime", "flex", "spot", "turbo"}
+PREMIUM_OR_SPOT = {"fast", "highspeed", "prime", "flex", "spot", "turbo", "priority"}
 
 
 def default_dir(model: str) -> str:
@@ -111,8 +113,11 @@ def openrouter_settings(model: str) -> tuple[dict, bool, list[str]]:
 def llm_block(provider: str, model: str, routing: dict | None) -> str:
     lines = ["llm:", f"  provider: {provider}", f"  model: {model}"]
     if provider == "anthropic":
-        lines += ["  prompt_caching: true", f"  max_tokens: {MAX_TOKENS}", "  effort: medium",
-                  "  thinking_display: summarized",
+        lines += ["  prompt_caching: true", f"  max_tokens: {MAX_TOKENS}", "  effort: medium"]
+        if not any(x in model for x in ("opus-5", "sonnet-5", "haiku-5", "fable", "mythos")):
+            # 4.x models think only when asked; ask, so every Claude set thinks as Opus 5.5 does
+            lines += ["  thinking: adaptive            # Opus 4.6 does not think unless asked; on, as Opus 5.5 always thinks"]
+        lines += ["  thinking_display: summarized",
                   "  cache_keepalive_minutes: 30   # keep the prompt cache alive through tool calls up to 30 min"]
 
     elif provider == "openai":
