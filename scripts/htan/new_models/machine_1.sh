@@ -7,7 +7,7 @@
 #   DRY_RUN=1 bash scripts/htan/new_models/machine_1.sh        # pre-flight checks only
 #   ARMS=none bash scripts/htan/new_models/machine_1.sh        # main benchmark only
 set -euo pipefail
-D=$(cd "$(dirname "$0")" && pwd); R=$D/../..
+D=$(cd "$(dirname "$0")" && pwd); R=$(cd "$D/../.." && pwd)
 source "$D/common.sh"
-WAIT_FOR_SESSION=abl_brca M3A_WORKER_MEMORY=80g M3A_WORKER_CPUS=7 bash "$R/run_htan_cohort.sh" brca || echo "!! $? from that cohort"
-WAIT_FOR_SESSION=abl_gbm M3A_WORKER_MEMORY=24g M3A_WORKER_CPUS=7 bash "$R/run_htan_cohort.sh" gbm || echo "!! $? from that cohort"
+MODELS="$(sets_for brca)" WAIT_FOR_SESSION=abl_brca M3A_WORKER_MEMORY=80g M3A_WORKER_CPUS=7 bash "$R/run_htan_cohort.sh" brca || echo "!! $? from that cohort"
+MODELS="$(sets_for gbm)" WAIT_FOR_SESSION=abl_gbm M3A_WORKER_MEMORY=24g M3A_WORKER_CPUS=7 bash "$R/run_htan_cohort.sh" gbm || echo "!! $? from that cohort"

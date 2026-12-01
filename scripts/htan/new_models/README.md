@@ -3,6 +3,7 @@
 Same 5-machine layout as `scripts/htan/` and `scripts/htan/ablation/`. Each `machine_<N>.sh` starts
 two cohorts in tmux sessions `new_<cohort>`. Each session runs, one task after another:
 
+0. re-runs of crashed tasks for that cohort, if any (`config/htan_reruns/`, see its README);
 1. the main benchmark (`config/htan/<model>/`) for gemini-4-argon, gemma-4-31b-it, grok-4-7, opus-4-6-reruns;
 2. the ablation arms (`config/htan_ablation/<model>/{rna_vision,atac_vision}/`) for the same models.
 
@@ -14,7 +15,7 @@ started while the ablation is still running; it then never shares the machine's 
     bash scripts/htan/new_models/machine_<N>.sh
     tmux ls; tmux attach -t new_<cohort>
 
-Options: `MODELS=` (a subset of the four), `ARMS=` (default `rna_vision atac_vision`; `ARMS=none` = main
+Options: `MODELS=` (a subset of the four), `RERUNS=0` (skip the re-runs), `ARMS=` (default `rna_vision atac_vision`; `ARMS=none` = main
 benchmark only), and the ones in `scripts/run_htan_cohort.sh`. Finished tasks
 (`output/<model>/...` and `output/htan_ablation/<model>/...` DONE markers on the machine) are skipped.
 `opus-4-6-reruns` is Opus 4.6 on the current harness with the Opus 5.5 settings (effort medium, adaptive
