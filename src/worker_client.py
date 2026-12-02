@@ -200,8 +200,15 @@ class WorkerClient(_BaseClient):
             cmd += ["--userns=keep-id"]
         else:
             cmd += ["--user", f"{os.getuid()}:{os.getgid()}"]
-        cmd += ["-e", "HOME=/tmp", "-e", "MPLCONFIGDIR=/tmp/matplotlib",
-                "-e", "NUMBA_CACHE_DIR=/tmp/numba", "-e", "PYTHONUNBUFFERED=1"]
+        # /tmp (also HOME) is the run folder's worker_tmp/, so whatever the agent's code writes there
+        # (scripts, tables, plots saved to absolute /tmp paths) outlives the container: it is kept
+        # and uploaded with the run, across worker restarts and out-of-memory kills. Library caches
+        # go to a throwaway tmpfs instead.
+        tmp_dir = Path(self.output_dir) / "worker_tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        cmd += ["-v", f"{tmp_dir}:/tmp:rw", "--tmpfs", "/cache:rw,exec,size=2g,mode=1777"]
+        cmd += ["-e", "HOME=/tmp", "-e", "MPLCONFIGDIR=/cache/matplotlib", "-e", "XDG_CACHE_HOME=/cache",
+                "-e", "NUMBA_CACHE_DIR=/cache/numba", "-e", "PYTHONUNBUFFERED=1"]
         for name in c.get("env_passthrough", DEFAULT_ENV_PASSTHROUGH):
             if name in LLM_SECRET_VARS and not self.agent_code_llm_keys:
                 continue

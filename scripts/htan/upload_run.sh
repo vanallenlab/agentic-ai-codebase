@@ -43,6 +43,18 @@ if [ "${PRUNE_CHECKPOINTS:-1}" = 1 ] && [ -d "$RUN_DIR/checkpoints" ]; then
     echo "pruning $RUN_DIR/checkpoints ($(du -sh "$RUN_DIR/checkpoints" | cut -f1)) before the upload"
     rm -rf "$RUN_DIR/checkpoints"
 fi
+# worker_tmp/ is the worker's /tmp (the agent's scripts, tables and plots). Files over 1 GB there are
+# data copies (e.g. a subset .h5ad), deleted like checkpoints/; their names are kept in a list.
+if [ "${PRUNE_CHECKPOINTS:-1}" = 1 ] && [ -d "$RUN_DIR/worker_tmp" ]; then
+    big=$(find "$RUN_DIR/worker_tmp" -type f -size +1G)
+    if [ -n "$big" ]; then
+        echo "pruning $(echo "$big" | wc -l) file(s) over 1 GB from $RUN_DIR/worker_tmp"
+        echo "$big" | while read -r f; do echo "$(du -h "$f" | cut -f1) ${f#$RUN_DIR/worker_tmp/}"; done \
+            > "$RUN_DIR/worker_tmp_pruned.txt"
+        echo "$big" | while read -r f; do rm -f "$f"; done
+    fi
+    find "$RUN_DIR/worker_tmp" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+fi
 size=$(du -sh "$RUN_DIR" | cut -f1)
 echo "⬆️  uploading $RUN_DIR ($size) -> $DEST/agent-runs/$RUN_ID/"
 mkdir -p logs; LOG=logs/upload_$RUN_ID.log    # gcloud prints a line per file; kept out of the tmux window
