@@ -7,6 +7,7 @@
 #   ONLY="celltype_annotation molecular_pik3ca" bash scripts/run_htan_cohort.sh cesc
 #   SKIP="pancancer_clinical_survival" bash scripts/run_htan_cohort.sh cesc
 #   MODELS="gpt-6-1-terra glm-5-3-flash" bash scripts/run_htan_cohort.sh cesc   # a subset of the models
+#   LANES=2 bash scripts/run_htan_cohort.sh cesc       # two sessions sharing the tasks (see "lanes" below)
 #
 # MODELS picks the config sets config/htan/<model>/<COHORT>/*.yaml, run in the order given; the
 # default is every set below (DEFAULT_MODELS). MODEL_DIR=<one set> still works and means MODELS=<that set>.
@@ -104,6 +105,73 @@ finish_last() {
     PRUNE_CHECKPOINTS=0 bash scripts/htan/upload_run.sh "$p" "$UPLOAD_TO" || echo "!! upload failed for $1 / $2; local copy kept"
 }
 
+# --- lanes: several sessions per cohort (LANES=N), sharing the machine's memory safely ---------
+# A lane claims a task with a lock directory (logs/locks/<task output folder>), so two lanes never run
+# the same task; a lock whose session is gone (crash, reboot, tmux kill) is taken over. Before its
+# worker starts, a lane reserves the worker's memory cap (M3A_WORKER_MEMORY, default 24g) from one
+# budget for the whole machine (MEMORY_BUDGET_GB, default: RAM - 12 GB for the harnesses and the OS)
+# and waits while it does not fit, so the caps of the workers running at once never add up to more
+# than the machine has: no lane can get a run killed for memory, whatever the other lanes do. It also
+# waits until the runs disk has DISK_PER_RUN_GB (default 100) free for every run going on at once.
+LOCKS=logs/locks
+alive() { tmux has-session -t "=$1" 2>/dev/null; }
+claim() {   # claim <model> <task>: 0 = ours now, 1 = another live lane has it
+    local d; d="$LOCKS/$(out_dir "$1" "$2" | tr '/' '_')"; mkdir -p "$LOCKS"
+    if ! mkdir "$d" 2>/dev/null; then
+        local owner; owner=$(cat "$d/owner" 2>/dev/null || true)
+        # a live owner keeps it (also a task that failed in this pass: it is retried on the next start)
+        if [ -n "$owner" ] && [ "$owner" != "$SESSION" ] && alive "$owner"; then return 1; fi
+        rm -rf "$d"; mkdir "$d" 2>/dev/null || return 1
+    fi
+    echo "$SESSION" > "$d/owner"
+}
+release() { rm -rf "$LOCKS/$(out_dir "$1" "$2" | tr '/' '_')"; }
+cap_gb() { local m=${M3A_WORKER_MEMORY:-24g}; m=${m%[gG]}; echo "${m%.*}"; }
+budget_gb() {
+    [ -n "${MEMORY_BUDGET_GB:-}" ] && { echo "$MEMORY_BUDGET_GB"; return; }
+    echo $(( $(awk '/^MemTotal/ {print int($2/1048576)}' /proc/meminfo) - 12 ))
+}
+# reserve_memory: wait until this lane's cap fits the machine budget, then book it (logs/locks/memory).
+# Waiting lanes are served in arrival order (logs/locks/memory_queue) among those whose worker fits:
+# a lane needing a big worker is not starved by lanes that keep booking small ones, and a lane that
+# cannot fit yet does not hold up smaller ones that can.
+reserve_memory() {
+    local need total r waited=0; need=$(cap_gb); total=$(budget_gb); mkdir -p "$LOCKS"
+    if [ "$need" -gt "$total" ]; then echo "!! worker cap ${need}g is above the memory budget ${total}g"; return 1; fi
+    while :; do
+        r=$( (flock 9
+            touch "$LOCKS/memory" "$LOCKS/memory_queue"
+            # forget sessions that are gone, and this session's own old booking
+            awk -v me="$SESSION" '$1 != me' "$LOCKS/memory" | while read -r s g; do alive "$s" && echo "$s $g"; done > "$LOCKS/m.new"
+            mv "$LOCKS/m.new" "$LOCKS/memory"
+            while read -r s t n; do alive "$s" && echo "$s $t $n"; done < "$LOCKS/memory_queue" > "$LOCKS/q.new"
+            mv "$LOCKS/q.new" "$LOCKS/memory_queue"
+            grep -q "^$SESSION " "$LOCKS/memory_queue" || echo "$SESSION $(date +%s%N) $need" >> "$LOCKS/memory_queue"
+            u=$(awk '{s+=$2} END {print s+0}' "$LOCKS/memory")
+            # an older waiting lane goes first if its worker fits now (one that cannot fit does not block)
+            mine=$(awk -v me="$SESSION" '$1 == me {print $2}' "$LOCKS/memory_queue")
+            ahead=$(awk -v t="$mine" -v u="$u" -v tot="$total" '$2 < t && u + $3 <= tot' "$LOCKS/memory_queue" | wc -l)
+            # and the disk must hold DISK_PER_RUN_GB (default 100) for every run going on at once
+            nrun=$(( $(wc -l < "$LOCKS/memory") + 1 ))
+            if [ "$ahead" = 0 ] && [ $((u + need)) -le "$total" ] && [ "$(free_gb)" -ge $((nrun * ${DISK_PER_RUN_GB:-100})) ]; then
+                echo "$SESSION $need" >> "$LOCKS/memory"
+                awk -v me="$SESSION" '$1 != me' "$LOCKS/memory_queue" > "$LOCKS/q.new"; mv "$LOCKS/q.new" "$LOCKS/memory_queue"
+                echo ok
+            else echo "$u"; fi
+        ) 9>"$LOCKS/memory.lock")
+        [ "$r" = ok ] && return 0
+        if [ "$STOP" = 1 ]; then leave_queue; return 1; fi
+        [ "$waited" = 0 ] && echo "waiting: ${need}g of worker memory needed, ${r}g of ${total}g booked by other lanes ($(free_gb) GB disk free; ${DISK_PER_RUN_GB:-100} GB per run), or another lane is first in line ($(date '+%T'))"
+        waited=1; sleep 20
+    done
+}
+leave_queue() {
+    ( flock 9; touch "$LOCKS/memory_queue"; awk -v me="$SESSION" '$1 != me' "$LOCKS/memory_queue" > "$LOCKS/q.new" && mv "$LOCKS/q.new" "$LOCKS/memory_queue" ) 9>"$LOCKS/memory.lock"
+}
+release_memory() {
+    ( flock 9; touch "$LOCKS/memory"; awk -v me="$SESSION" '$1 != me' "$LOCKS/memory" > "$LOCKS/m.new" && mv "$LOCKS/m.new" "$LOCKS/memory" ) 9>"$LOCKS/memory.lock"
+}
+
 # Check the model sets up front: a typo in MODELS should fail now, not hours later.
 total=0; todo=0
 for m in $MODELS; do
@@ -141,7 +209,7 @@ if [ "${_IN_SESSION:-0}" = 1 ]; then
     STOP=0
     trap 'STOP=1' INT          # Ctrl-c reaches the run (it saves and exits); we then stop the loop
     TAG=${SESSION_PREFIX:-htan}; [ "$TAG" = htan ] && TAG= || TAG=${TAG}_
-    SUMMARY=logs/${TAG}cohort_${COHORT}_$(date +%Y%m%d_%H%M%S).tsv
+    SUMMARY=logs/${TAG}cohort_${COHORT}${LANE_TAG:-}_$(date +%Y%m%d_%H%M%S).tsv
     mkdir -p logs; printf "model\ttask\tstatus\tminutes\n" > "$SUMMARY"
     if ! check_upload; then echo "fix UPLOAD_TO (or unset it) and start again"; echo "press Enter to close"; read -r; exit 1; fi
     for m in $MODELS; do
@@ -161,20 +229,24 @@ if [ "${_IN_SESSION:-0}" = 1 ]; then
                 echo "!! only $(free_gb) GB free on $RUNS_DIR (need $MIN_FREE_GB): stopping. Free space and re-run; finished tasks are skipped."
                 printf "%s\t%s\tSTOPPED(disk)\t0\n" "$m" "$t" >> "$SUMMARY"; STOP=1; break
             fi
-            echo; echo "================ $COHORT / $m / $t  ($(date '+%F %T')) ================"
+            if ! claim "$m" "$t"; then echo "== $m / $t: running in another lane, skipping"; continue; fi
+            if [ -f "$(done_marker "$m" "$t")" ]; then release "$m" "$t"; continue; fi   # finished meanwhile
+            if ! reserve_memory; then release "$m" "$t"; break; fi
+            echo; echo "================ $COHORT / $m / $t  ($(date '+%F %T')) [$SESSION] ================"
             start=$(date +%s); rc=0
             FOREGROUND=1 bash scripts/run_htan_task.sh "$(cfg_dir "$m")/$t.yaml" || rc=$?
+            release_memory
             mins=$(( ($(date +%s) - start) / 60 ))
             if [ "$STOP" = 1 ]; then
                 printf "%s\t%s\tstopped\t%s\n" "$m" "$t" "$mins" >> "$SUMMARY"; echo "stopped by Ctrl-c"
-                finish_last "$m" "$t"; break
+                finish_last "$m" "$t"; release "$m" "$t"; break
             fi
             if [ "$rc" = 0 ]; then
                 od=$(out_dir "$m" "$t"); mkdir -p "$od"
                 ptr=$(ls -t "$od"/run_*.json 2>/dev/null | head -1 || true)
                 echo "${ptr:-}" > "$(done_marker "$m" "$t")"
                 printf "%s\t%s\tdone\t%s\n" "$m" "$t" "$mins" >> "$SUMMARY"
-                finish_last "$m" "$t"
+                finish_last "$m" "$t"; release "$m" "$t"
             else
                 printf "%s\t%s\tFAILED(rc=%s)\t%s\n" "$m" "$t" "$rc" "$mins" >> "$SUMMARY"
                 echo "!! $m / $t failed (exit $rc), continuing with the next task"
@@ -188,16 +260,25 @@ if [ "${_IN_SESSION:-0}" = 1 ]; then
     exit 0
 fi
 
-# --- start the tmux session -----------------------------------------------------------
+# --- start the tmux session(s) ---------------------------------------------------------
+# LANES=N (default 1) starts N sessions for this cohort, <prefix>_<cohort> and <prefix>_<cohort>_l2 ...,
+# which share its tasks (see "lanes" above).
 SESSION=${SESSION_PREFIX:-htan}_$COHORT
+LANES=${LANES:-1}
 command -v tmux >/dev/null || { echo "tmux is not installed"; exit 1; }
-tmux has-session -t "$SESSION" 2>/dev/null && { echo "tmux session $SESSION already exists (tmux attach -t $SESSION)"; exit 1; }
-echo "$COHORT: $todo of $total task(s) to run, models: $MODELS"
-tmux new-session -d -s "$SESSION" \
-    "cd '$REPO' && _IN_SESSION=1 CONFIG_ROOT='$CONFIG_ROOT' SESSION_PREFIX='${SESSION_PREFIX:-htan}' WAIT_FOR_SESSION='${WAIT_FOR_SESSION:-}' MODELS='$MODELS' ONLY='${ONLY:-}' SKIP='${SKIP:-}' PRUNE_CHECKPOINTS='${PRUNE_CHECKPOINTS:-0}' UPLOAD_TO='$UPLOAD_TO' MIN_FREE_GB='$MIN_FREE_GB' M3A_WORKER_MEMORY='${M3A_WORKER_MEMORY:-}' M3A_WORKER_CPUS='${M3A_WORKER_CPUS:-}' ALLOW_LOW_MEMORY='${ALLOW_LOW_MEMORY:-0}' DATA_MNT='${DATA_MNT:-}' RUNS='${RUNS:-}' DATA_DEV='${DATA_DEV:-}' bash scripts/run_htan_cohort.sh '$COHORT'"
+for lane in $(seq 1 "$LANES"); do
+    s=$SESSION; [ "$lane" = 1 ] || s=${SESSION}_l$lane
+    tmux has-session -t "=$s" 2>/dev/null && { echo "tmux session $s already exists (tmux attach -t $s)"; exit 1; }
+done
+echo "$COHORT: $todo of $total task(s) to run in $LANES lane(s), worker cap ${M3A_WORKER_MEMORY:-24g}, machine memory budget $(budget_gb)g, models: $MODELS"
+for lane in $(seq 1 "$LANES"); do
+    s=$SESSION; tag=""; [ "$lane" = 1 ] || { s=${SESSION}_l$lane; tag=_l$lane; }
+    tmux new-session -d -s "$s" \
+        "cd '$REPO' && _IN_SESSION=1 SESSION='$s' LANE_TAG='$tag' MEMORY_BUDGET_GB='${MEMORY_BUDGET_GB:-}' DISK_PER_RUN_GB='${DISK_PER_RUN_GB:-}' CONFIG_ROOT='$CONFIG_ROOT' SESSION_PREFIX='${SESSION_PREFIX:-htan}' WAIT_FOR_SESSION='${WAIT_FOR_SESSION:-}' MODELS='$MODELS' ONLY='${ONLY:-}' SKIP='${SKIP:-}' PRUNE_CHECKPOINTS='${PRUNE_CHECKPOINTS:-0}' UPLOAD_TO='$UPLOAD_TO' MIN_FREE_GB='$MIN_FREE_GB' M3A_WORKER_MEMORY='${M3A_WORKER_MEMORY:-}' M3A_WORKER_CPUS='${M3A_WORKER_CPUS:-}' ALLOW_LOW_MEMORY='${ALLOW_LOW_MEMORY:-0}' DATA_MNT='${DATA_MNT:-}' RUNS='${RUNS:-}' DATA_DEV='${DATA_DEV:-}' bash scripts/run_htan_cohort.sh '$COHORT'"
+    echo "Started tmux session '$s'."
+done
 cat <<EOF
-Started tmux session '$SESSION'.
-  tmux attach -t $SESSION     # watch; detach with Ctrl-b then d (Ctrl-c stops the current task and the loop)
-  ls logs/ | grep -i $COHORT  # per-task logs; logs/*cohort_${COHORT}_*.tsv is the summary
-  find output -path '*/$COHORT/*/DONE'  # finished tasks
+  tmux attach -t $SESSION     # watch (other lanes: ${SESSION}_l2 ...); detach with Ctrl-b then d (Ctrl-c stops the current task and that lane)
+  ls logs/ | grep -i $COHORT  # per-task logs; logs/*cohort_${COHORT}_*.tsv is the summary of each lane
+  cat logs/locks/memory       # worker memory booked by the lanes running now
 EOF

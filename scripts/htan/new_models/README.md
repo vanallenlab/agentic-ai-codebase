@@ -9,13 +9,23 @@ two cohorts in tmux sessions `new_<cohort>`. Each session runs, one task after a
 2. the main benchmark (`config/htan/<model>/`) for gemini-4-argon, gemma-4-31b-it, grok-4-7, opus-4-6-reruns;
 3. the ablation arms (`config/htan_ablation/<model>/{rna_vision,atac_vision}/`) for the same models.
 
+**Lanes.** Each cohort runs in `LANES` sessions (`new_<cohort>`, `new_<cohort>_l2`) that share its tasks:
+a lane claims a task with a lock (`logs/locks/`), and before its worker starts it books the worker's memory
+cap from one budget for the whole machine (RAM - 12 GB; `MEMORY_BUDGET_GB=`) and waits while it does not
+fit, or while the runs disk has less than 100 GB free per run going on (`DISK_PER_RUN_GB=`). The caps of the
+workers running at once therefore never exceed the RAM, so no run is killed for memory by another lane.
+Lanes per cohort (machine scripts): brca 1 + gbm 1, coadread 1 + mm 2, paad 2 + cesc 2, hnsc 2 + skcm 2,
+ucec 2 + hgsoc 2; each cohort's first lane always fits beside the other cohort's, so the extra lanes only
+use memory that would otherwise sit idle (W&B: two cohorts used at most 35-69% of the 128 GB, and the
+runs spend most of their time waiting for the model's API). `cat logs/locks/memory` shows the bookings.
+
 A session first waits until that cohort's ablation session (`abl_<cohort>`) has finished, so it can be
 started while the ablation is still running; it then never shares the machine's memory with it.
 
     git pull
     DRY_RUN=1 bash scripts/htan/new_models/machine_<N>.sh
     bash scripts/htan/new_models/machine_<N>.sh
-    tmux ls; tmux attach -t new_<cohort>
+    tmux ls; tmux attach -t new_<cohort>        # new_<cohort>_l2: the second lane
 
 Options: `MODELS=` (a subset of the four), `RERUNS=0` (skip the re-runs), `ARMS=` (default `rna_vision atac_vision`; `ARMS=none` = main
 benchmark only), and the ones in `scripts/run_htan_cohort.sh`. Finished tasks
