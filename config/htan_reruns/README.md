@@ -1,4 +1,4 @@
-# Re-runs of crashed tasks, and of tasks hit by the slow marker-peak tool
+# Re-runs of crashed tasks, and of tasks hit by the slow marker-peak and inferCNV tools
 
 Copies of the original configs (same `output_base_dir`), so a re-run writes its pointer
 and DONE marker in the original task's output folder and the newest run there is the one scored.
@@ -35,7 +35,6 @@ result; oom = the worker ran out of memory.
 | Cohort | Model | Arm | Task | Original run | Why |
 |---|---|---|---|---|---|
 | brca | glm-5-3-flash | atac_vision | cancertype_annotation | a23754e64dca (2026-12-02) | timeout |
-| brca | glm-5-3-flash | main | cancersite_annotation | 85517ed8e282 (2026-11-27) | timeout |
 | brca | glm-5-3-flash | main | cancertype_annotation | 0a9b9a53caa9 (2026-11-27) | timeout |
 | brca | glm-5-3-flash | main | pancancer_pathology_lymphovascular_invasion | 730223f44942 (2026-11-27) | timeout |
 | brca | muse-spark-open | atac_vision | cancertype_annotation | 797ed13b5ab7 (2026-12-02) | timeout |
@@ -62,7 +61,6 @@ result; oom = the worker ran out of memory.
 | cesc | opus-5-5 | atac_vision | pathology_histotype | b4fa180f5a8e (2026-12-01) | timeout |
 | cesc | opus-5-5 | atac_vision | pathology_stromal_invasion | 1b3bded2c1bd (2026-12-02) | timeout |
 | coadread | glm-5-3-flash | atac_vision | cancersite_annotation | c5e63e8241c0 (2026-12-02) | timeout |
-| coadread | glm-5-3-flash | main | cancersite_annotation | ce0feb6384ea (2026-11-26) | timeout |
 | coadread | glm-5-3-flash | main | celltype_annotation | 5fbf54542365 (2026-11-27) | timeout |
 | coadread | muse-spark-open | atac_vision | cancersite_annotation | 438369146820 (2026-12-02) | timeout |
 | coadread | muse-spark-open | atac_vision | cancertype_annotation | f0fa559ce1ac (2026-12-02) | timeout |
@@ -94,7 +92,6 @@ result; oom = the worker ran out of memory.
 | hgsoc | opus-5-5 | atac_vision | pancancer_molecular_chromosomal_instability | 49516dfd5d79 (2026-12-01) | timeout |
 | hnsc | glm-5-3-flash | atac_vision | cancertype_annotation | 4c67ad23bfed (2026-12-01) | timeout |
 | hnsc | glm-5-3-flash | atac_vision | celltype_annotation | 2d10dfd408d5 (2026-12-02) | timeout |
-| hnsc | glm-5-3-flash | main | cancersite_annotation | 5c1a14c51064 (2026-11-26) | timeout |
 | hnsc | glm-5-3-flash | main | pancancer_pathology_histologic_grade | 7f91f294bbfa (2026-11-27) | timeout |
 | hnsc | glm-5-3-flash | main | pancancer_pathology_lymphovascular_invasion | 3436998f0fe8 (2026-11-27) | timeout |
 | hnsc | glm-5-3-flash | main | pathology_depth_of_invasion | 03ac024bef6d (2026-11-27) | oom |
@@ -139,7 +136,6 @@ result; oom = the worker ran out of memory.
 | skcm | muse-glimmer-30b | main | cancersite_annotation | d1152e1ce73e (2026-11-27) | timeout |
 | skcm | muse-glimmer-30b | main | cancertype_annotation | d259415fb16c (2026-11-27) | timeout |
 | skcm | muse-glimmer-30b | main | pancancer_clinical_survival | ec654825e801 (2026-11-27) | timeout |
-| skcm | muse-glimmer-30b | main | pancancer_molecular_chromosomal_instability | bad27cb36652 (2026-11-27) | timeout |
 | skcm | muse-spark-open | atac_vision | cancersite_annotation | 2e6149c03344 (2026-12-02) | timeout |
 | skcm | muse-spark-open | atac_vision | molecular_braf_v600e | c64844135353 (2026-12-02) | timeout |
 | skcm | muse-spark-open | atac_vision | molecular_nras_mutant | 9b99a2dc4ef4 (2026-12-02) | timeout |
@@ -152,11 +148,55 @@ result; oom = the worker ran out of memory.
 | ucec | glm-5-3-flash | atac_vision | molecular_fgfr2 | db52a153837b (2026-12-02) | timeout |
 | ucec | glm-5-3-flash | atac_vision | pancancer_molecular_chromosomal_instability | 37f9efa813f1 (2026-12-02) | timeout |
 | ucec | glm-5-3-flash | atac_vision | pancancer_pathology_histologic_grade | 8023a96870ec (2026-12-02) | timeout |
-| ucec | glm-5-3-flash | main | cancersite_annotation | 048ce1a665fd (2026-11-26) | timeout |
-| ucec | glm-5-3-flash | main | cancertype_annotation | f92c1628f65a (2026-11-27) | timeout |
-| ucec | glm-5-3-flash | main | pancancer_pathology_histologic_grade | 74b83cf6ce2f (2026-11-27) | timeout |
 | ucec | glm-5-3-flash | main | pancancer_pathology_lymphovascular_invasion | c9c3336ca59b (2026-11-27) | timeout |
 | ucec | kimi-k3-1-pro | main | molecular_pole_ultramutator | 2204fbd3cf79 (2026-11-28) | timeout |
 | ucec | muse-glimmer-30b | main | cancersite_annotation | 6d1c705754a3 (2026-11-27) | timeout |
 | ucec | muse-glimmer-30b | main | cancertype_annotation | 7f3b596a75cf (2026-11-27) | timeout |
 | ucec | opus-5-5 | atac_vision | molecular_fgfr2 | 4ab4d806d0b4 (2026-12-01) | timeout |
+
+## Tasks hit by the hanging `scRNA_infercnv` (`rerun_tag: infercnv_fix`)
+
+Before the fix, infercnvpy started one process per host CPU (16 on the run machines, whatever the
+container's CPU limit), each densifying 5,000 cells x all genes; past the worker's memory limit a process
+was killed and the call failed (BrokenProcessPool, out of memory) or hung until the 2 h limit. These are
+the newest runs in the bucket, as of 2026-12-02, of the 7 models' main benchmark and RNA-only arm
+(`rna_vision`, file `<model>__rna_vision__<task>.yaml`) in which the tool call ran for the full 2 h
+(timed out, or was killed at the limit); runs where it failed within minutes (the model got an error and
+went on), or failed on the model's own arguments, are not re-run. 7 more affected main tasks are already in
+the marker-peak list above, and their re-run gets both fixes. Why: timeout = the 2 h limit;
+crashed = killed (out of memory) at the 2 h mark.
+
+| Cohort | Model | Arm | Task | Original run | Why |
+|---|---|---|---|---|---|
+| brca | glm-5-3-flash | main | pancancer_molecular_chromosomal_instability | 3c2294204582 (2026-11-27) | timeout |
+| brca | glm-5-3-flash | rna_vision | pancancer_molecular_chromosomal_instability | e2a6f68c95f0 (2026-12-01) | timeout |
+| cesc | glm-5-3-flash | main | cancersite_annotation | 9e8ec550e2a0 (2026-11-26) | timeout |
+| cesc | glm-5-3-flash | main | celltype_annotation | ef586dde8a62 (2026-11-27) | crashed |
+| cesc | glm-5-3-flash | rna_vision | pancancer_molecular_chromosomal_instability | e582920a3690 (2026-12-01) | timeout |
+| cesc | opus-5-5 | main | pancancer_molecular_chromosomal_instability | b9f6ece0067c (2026-11-25) | timeout |
+| coadread | glm-5-3-flash | main | pancancer_molecular_chromosomal_instability | 8e7a5aa3245a (2026-11-27) | timeout |
+| coadread | opus-5-5 | main | celltype_annotation | 3f8ac28b7305 (2026-11-25) | crashed |
+| hgsoc | glm-5-3-flash | main | cancertype_annotation | fb4d2e3a93cf (2026-11-26) | crashed |
+| hgsoc | glm-5-3-flash | main | celltype_annotation | d715e535ee91 (2026-11-26) | crashed |
+| hgsoc | glm-5-3-flash | rna_vision | pancancer_molecular_chromosomal_instability | f8b266779a16 (2026-11-30) | timeout |
+| hgsoc | muse-glimmer-30b | rna_vision | molecular_myc_amplification | 703417fb320f (2026-12-01) | timeout |
+| hnsc | glm-5-3-flash | main | cancertype_annotation | 399ea1acb722 (2026-11-27) | crashed |
+| hnsc | glm-5-3-flash | main | pancancer_molecular_chromosomal_instability | 5f664a6321d5 (2026-11-27) | timeout, crashed |
+| hnsc | glm-5-3-flash | rna_vision | cancertype_annotation | 83cedbd30ce4 (2026-11-30) | crashed |
+| hnsc | glm-5-3-flash | rna_vision | pancancer_molecular_chromosomal_instability | cd2a0339e910 (2026-12-01) | timeout |
+| hnsc | muse-glimmer-30b | main | molecular_cdkn2a_deletion | f00e397fe4fe (2026-11-28) | crashed |
+| hnsc | muse-glimmer-30b | rna_vision | molecular_cdkn2a_deletion | cf5d32fcb222 (2026-12-01) | timeout |
+| hnsc | muse-glimmer-30b | rna_vision | pancancer_molecular_chromosomal_instability | 470df41413e1 (2026-12-01) | timeout |
+| hnsc | muse-spark-open | main | pancancer_molecular_chromosomal_instability | 04762ffb1598 (2026-11-27) | crashed |
+| hnsc | opus-5-5 | main | pancancer_molecular_chromosomal_instability | 1095b50d4cb1 (2026-11-25) | crashed |
+| paad | glm-5-3-flash | main | pancancer_molecular_chromosomal_instability | 2487bda565b2 (2026-11-27) | timeout |
+| paad | muse-glimmer-30b | main | molecular_cdkn2a_deletion | a6fab0f4f7bb (2026-11-27) | timeout |
+| paad | muse-glimmer-30b | rna_vision | molecular_cdkn2a_deletion | c27430af0d3c (2026-12-01) | timeout |
+| paad | opus-5-5 | main | pancancer_molecular_chromosomal_instability | 8906eb0a9e18 (2026-11-25) | timeout |
+| skcm | glm-5-3-flash | main | pancancer_molecular_chromosomal_instability | 79be6524f05f (2026-11-27) | crashed |
+| skcm | muse-glimmer-30b | main | molecular_cdkn2a_deletion | 4c52cc7a78cc (2026-11-27) | crashed |
+| skcm | muse-glimmer-30b | rna_vision | molecular_cdkn2a_deletion | 070d4945f36e (2026-12-01) | timeout |
+| ucec | glm-5-3-flash | main | molecular_pole_ultramutator | 03c57ff444af (2026-11-27) | timeout, crashed |
+| ucec | glm-5-3-flash | rna_vision | pathology_serous_vs_endometrioid | 7f57387d52c1 (2026-12-01) | timeout |
+| ucec | muse-glimmer-30b | main | pancancer_molecular_chromosomal_instability | 0f2a73a69412 (2026-11-28) | timeout |
+| ucec | opus-5-5 | main | pancancer_molecular_chromosomal_instability | a18c2b996e17 (2026-11-25) | timeout |

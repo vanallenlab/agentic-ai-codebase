@@ -763,6 +763,18 @@ def _gene_positions():
     return _GENE_POSITIONS
 
 
+def _container_cpus():
+    """CPUs this process may use: the cgroup CPU quota (docker --cpus) if set, else os.cpu_count()."""
+    import math, os
+    try:
+        quota, period = open("/sys/fs/cgroup/cpu.max").read().split()[:2]
+        if quota != "max":
+            return max(1, math.floor(int(quota) / int(period)))
+    except (OSError, ValueError):
+        pass
+    return os.cpu_count() or 1
+
+
 def _add_gene_positions(adata):
     """Add var['chromosome'|'start'|'end'] for inferCNV. Genes without a position get NaN and
     are skipped by inferCNV; chromosome is categorical so the object stays writable."""
@@ -819,7 +831,12 @@ def scRNA_infercnv(
         _add_gene_positions(adata)
     
     # Run inferCNV and compute score
-    cnv.tl.infercnv(adata, reference_key=cell_type_key, reference_cat=reference_cat, window_size=window_size)
+    # infercnvpy's default starts one process per *host* CPU (16 on the run machines, whatever the
+    # container's CPU limit), each densifying 5,000 cells x all genes: past the 24 GB worker limit,
+    # a process is killed and the call hangs until the tool time limit. A few small chunks instead
+    # (HNSCC: 67 s, peak 18.5 GB with the data loaded).
+    cnv.tl.infercnv(adata, reference_key=cell_type_key, reference_cat=reference_cat, window_size=window_size,
+                    n_jobs=min(4, _container_cpus()), chunksize=1000)
     # cnv_score averages the CNV signal per CNV cluster, so cluster the CNV profiles first
     cnv.tl.pca(adata)
     cnv.pp.neighbors(adata)

@@ -3,9 +3,11 @@
 Same 5-machine layout as `scripts/htan/` and `scripts/htan/ablation/`. Each `machine_<N>.sh` starts
 two cohorts in tmux sessions `new_<cohort>`. Each session runs, one task after another:
 
-0. re-runs of crashed tasks and of tasks hit by the slow ATAC marker-peak tool (main and ATAC-only), if any (`config/htan_reruns/`, see its README);
-1. the main benchmark (`config/htan/<model>/`) for gemini-4-argon, gemma-4-31b-it, grok-4-7, opus-4-6-reruns;
-2. the ablation arms (`config/htan_ablation/<model>/{rna_vision,atac_vision}/`) for the same models.
+0. the unfinished ATAC-only runs (`config/htan_ablation/<model>/atac_vision/`) of the first 7 models
+   (opus-5-5 ... kimi-k3-1-pro; `PENDING_ABLATION=` skips them);
+1. re-runs of crashed tasks and of tasks hit by the slow marker-peak and inferCNV tools (main, RNA-only, ATAC-only), if any (`config/htan_reruns/`, see its README);
+2. the main benchmark (`config/htan/<model>/`) for gemini-4-argon, gemma-4-31b-it, grok-4-7, opus-4-6-reruns;
+3. the ablation arms (`config/htan_ablation/<model>/{rna_vision,atac_vision}/`) for the same models.
 
 A session first waits until that cohort's ablation session (`abl_<cohort>`) has finished, so it can be
 started while the ablation is still running; it then never shares the machine's memory with it.

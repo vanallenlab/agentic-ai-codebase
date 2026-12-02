@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # New models (Gemini 4 Argon, Gemma 4 31B, Grok 4.7) and the Opus 4.6 rerun, machine 2 of 5: cohorts coadread + mm
 # (same split and worker memory caps as scripts/htan/machine_2.sh), each in tmux session new_<cohort>.
-# Each session runs the main benchmark for the four model sets, then their ablation arms
+# Each session first runs the unfinished ATAC-only tasks of the first 7 models and the re-runs
+# (config/htan_reruns/), then the main benchmark for the four model sets, then their ablation arms
 # (RNA only, ATAC only). It first waits for that cohort's ablation session (abl_<cohort>) to finish,
 # so it can be started while the ablation is still running. Finished tasks are skipped; re-running resumes.
 #   DRY_RUN=1 bash scripts/htan/new_models/machine_2.sh        # pre-flight checks only
