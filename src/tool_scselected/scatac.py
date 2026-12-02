@@ -364,6 +364,107 @@ def _candidate_peaks(peak_mat, in_g, rest, features, min_log_fc, max_candidates,
     return list(names[cols[ok]])
 
 
+def _logit_loglik_many(D, Y, max_iter=100, tol=1e-8):
+    """Unpenalised logistic regression of every column of Y (n x k, 0/1) on the same design D
+    (n x p, with an intercept column), fitted for all k columns at once by Newton's method with
+    step halving. Returns the maximised log-likelihood of each column (k,)."""
+    from scipy.special import expit
+
+    n, p = D.shape
+    k = Y.shape[1]
+    ybar = np.clip(Y.mean(axis=0), 1e-6, 1 - 1e-6)
+    B = np.zeros((k, p))
+    B[:, 0] = np.log(ybar / (1 - ybar))           # intercept-only start
+
+    def loglik(B, Y):
+        eta = D @ B.T                              # n x columns
+        softplus = np.maximum(eta, 0) + np.log1p(np.exp(-np.abs(eta)))
+        return (Y * eta - softplus).sum(axis=0)
+
+    ll = loglik(B, Y)
+    DD = np.einsum("ia,ib->iab", D, D).reshape(n, p * p)
+    active = np.arange(k)                          # columns not yet converged
+    for _ in range(max_iter):
+        if len(active) == 0:
+            break
+        Ya, Ba, lla = Y[:, active], B[active], ll[active]
+        mu = expit(D @ Ba.T)
+        grad = (D.T @ (Ya - mu)).T                 # columns x p
+        H = (DD.T @ (mu * (1 - mu))).T.reshape(len(active), p, p) + 1e-10 * np.eye(p)
+        step = np.linalg.solve(H, grad[..., None])[..., 0]
+        new_B = Ba + step
+        new = loglik(new_B, Ya)
+        # step halving, only for the columns whose likelihood went down; keep the old fit if
+        # 30 halvings do not help
+        bad = np.where(new < lla - 1e-10 * (1 + np.abs(lla)))[0]
+        t = 1.0
+        while len(bad) and t > 1e-9:
+            t /= 2
+            trial = Ba[bad] + t * step[bad]
+            ll_t = loglik(trial, Ya[:, bad])
+            ok = ll_t >= lla[bad]
+            new_B[bad[ok]], new[bad[ok]] = trial[ok], ll_t[ok]
+            bad = bad[~ok]
+        new_B[bad], new[bad] = Ba[bad], lla[bad]
+        B[active], ll[active] = new_B, new
+        done = np.abs(new - lla) < tol * (1 + np.abs(new))
+        active = active[~done]
+    return ll
+
+
+def _diff_test(peak_mat, cell_group1, cell_group2, features, min_log_fc, min_pct=0.05,
+               chunk=2000):
+    """snap.tl.diff_test(..., direction="positive") computed for all peaks at once.
+
+    Same filter, model and output as SnapATAC2 2.8: peaks detected in >= min_pct of either group
+    with log2 fold change (RPM, pseudo-count 1) >= min_log_fc; for each, a likelihood-ratio test of
+    logistic regressions of "peak open" on log1p(cell depth), without and with group membership;
+    Benjamini-Hochberg adjusted p-values. SnapATAC2 fits the regressions one peak at a time with
+    scikit-learn (~0.1 s per peak, hours per call on these data); this fits them together.
+    """
+    import polars as pl
+    from scipy.stats import chi2
+
+    g1, g2 = list(cell_group1), list(cell_group2)
+    mat = peak_mat.X[g1 + g2, :]                  # cells x all peaks (sums need every peak)
+    n1, n = len(g1), len(g1) + len(g2)
+    names = peak_mat.var_names
+    cols = names.get_indexer(features)
+
+    def rpm(m):
+        x = np.ravel(m.sum(axis=0)) + 1
+        return x / (x.sum() / 1e6)
+
+    log_fc = np.log2(rpm(mat[:n1]) / rpm(mat[n1:]))[cols]
+    sub = mat[:, cols].tocsc()                     # cells x tested peaks only
+    open_ = (sub != 0).astype(np.float64)
+    pct1 = np.ravel(open_[:n1].sum(axis=0)) / n1
+    pct2 = np.ravel(open_[n1:].sum(axis=0)) / (n - n1)
+    keep = np.where(((pct1 >= min_pct) | (pct2 >= min_pct)) & (log_fc >= min_log_fc))[0]
+    if len(keep) == 0:
+        return pl.DataFrame()
+
+    depth = np.log1p(np.ravel(mat.sum(axis=1)))
+    z = np.r_[np.zeros(n1), np.ones(n - n1)]
+    D0 = np.column_stack([np.ones_like(depth), depth])
+    D1 = np.column_stack([D0, z])
+    pvals = []
+    for s in range(0, len(keep), chunk):
+        Y = open_[:, keep[s:s + chunk]].toarray()
+        chi = 2 * (_logit_loglik_many(D1, Y) - _logit_loglik_many(D0, Y))
+        pvals.append(chi2.sf(np.maximum(chi, 0), 1))
+    pvals = np.concatenate(pvals)
+    order = pvals.argsort()[::-1]                  # Benjamini-Hochberg, as in SnapATAC2
+    steps = len(pvals) / np.arange(len(pvals), 0, -1)
+    q = np.minimum(1, np.minimum.accumulate(steps * pvals[order]))[order.argsort()]
+    return pl.DataFrame({
+        "feature name": [names[i] for i in cols[keep]],
+        "log2(fold_change)": log_fc[keep],
+        "p-value": pvals,
+        "adjusted p-value": q,
+    }).sort("adjusted p-value")
+
+
 def _marker_peaks(peak_mat, key, features=None, max_cells=2000, max_rest=5000, min_cells=10,
                   max_fdr=0.01, min_log_fc=1.0, top_n=1000, max_candidates=5000, seed=0):
     """Marker peaks per group: SnapATAC2 diff_test (logistic regression) of the group against
@@ -389,8 +490,10 @@ def _marker_peaks(peak_mat, key, features=None, max_cells=2000, max_rest=5000, m
         if not cand:
             markers[g] = []
             continue
-        res = snap.tl.diff_test(peak_mat, cell_group1=sorted(in_g.tolist()), cell_group2=sorted(rest.tolist()),
-                                features=cand, direction="positive", min_log_fc=min_log_fc)
+        res = _diff_test(peak_mat, sorted(in_g.tolist()), sorted(rest.tolist()), cand, min_log_fc)
+        if res.height == 0:
+            markers[g] = []
+            continue
         res = res.to_pandas()
         res = res[res["adjusted p-value"] < max_fdr].sort_values(
             ["adjusted p-value", "log2(fold_change)"], ascending=[True, False])
