@@ -3,7 +3,7 @@
 Same 5-machine layout as `scripts/htan/` and `scripts/htan/ablation/`. Each `machine_<N>.sh` starts
 two cohorts in tmux sessions `new_<cohort>`. Each session runs, one task after another:
 
-0. re-runs of crashed tasks for that cohort, if any (`config/htan_reruns/`, see its README);
+0. re-runs of crashed tasks and of tasks hit by the slow ATAC marker-peak tool (main and ATAC-only), if any (`config/htan_reruns/`, see its README);
 1. the main benchmark (`config/htan/<model>/`) for gemini-4-argon, gemma-4-31b-it, grok-4-7, opus-4-6-reruns;
 2. the ablation arms (`config/htan_ablation/<model>/{rna_vision,atac_vision}/`) for the same models.
 

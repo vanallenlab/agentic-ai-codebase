@@ -1,9 +1,9 @@
 # Sourced by machine_<N>.sh. sets_for <cohort> prints the config sets that cohort's session runs, in
-# order: re-runs of crashed tasks (config/htan_reruns/<cohort>/, if any), the main benchmark for
+# order: re-runs (config/htan_reruns/<cohort>/, if any: crashed tasks, tasks hit by the slow marker-peak tool), the main benchmark for
 # every new model, then the ablation arms (ARMS) for every new model.
 #   MODELS  model sets (default: gemini-4-argon gemma-4-31b-it grok-4-7 opus-4-6-reruns)
 #   ARMS    ablation arms (default: rna_vision atac_vision; ARMS=none runs the main benchmark only)
-#   RERUNS  0 skips the re-runs of crashed tasks
+#   RERUNS  0 skips the re-runs
 _models=${MODELS:-gemini-4-argon gemma-4-31b-it grok-4-7 opus-4-6-reruns}
 ARMS=${ARMS:-rna_vision atac_vision}
 sets_for() {

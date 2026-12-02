@@ -21,7 +21,8 @@
 # isolated worker container). Runs are sequential because each worker may use up to 24 GB.
 #
 # Re-running the script is safe: a task that finished is marked with
-# <output_base_dir>/DONE (output/<model>/<cohort>/<task>/DONE) and skipped. A task that failed is
+# <output_base_dir>/DONE (output/<model>/<cohort>/<task>/DONE; DONE_rerun_<tag> for a config with
+# rerun_tag, see config/htan_reruns/README.md) and skipped. A task that failed is
 # retried on the next start. A model whose API key / model check fails is skipped (the other
 # models still run). The loop stops (instead of failing every task) when the runs disk has less
 # than MIN_FREE_GB (default 60) free.
@@ -68,7 +69,12 @@ tasks_of() {
 }
 # A task's output folder is its config's output_base_dir (output/<model>/<cohort>/<task>/).
 out_dir() { sed -n 's/^output_base_dir: *//p' "$(cfg_dir "$1")/$2.yaml" | sed 's:/*$::'; }
-done_marker() { echo "$(out_dir "$1" "$2")/DONE"; }
+# A re-run config (config/htan_reruns/) with `rerun_tag: <tag>` re-runs a task that already has a DONE
+# marker; it is marked done with its own DONE_rerun_<tag>, so the original DONE stays as it was.
+done_marker() {
+    local tag; tag=$(sed -n 's/^rerun_tag: *//p' "$(cfg_dir "$1")/$2.yaml" | tr -dc 'A-Za-z0-9_-')
+    echo "$(out_dir "$1" "$2")/DONE${tag:+_rerun_$tag}"
+}
 free_gb() { mkdir -p "$RUNS_DIR"; df -BG --output=avail "$RUNS_DIR" | tail -1 | tr -dc 0-9; }
 [ -n "${UPLOAD_TO:-}" ] || UPLOAD_TO=$(sed -n 's/^export UPLOAD_TO=//p' ~/.bashrc 2>/dev/null | tail -1 | tr -d "\"'")
 UPLOAD_TO=${UPLOAD_TO%/}
@@ -166,7 +172,7 @@ if [ "${_IN_SESSION:-0}" = 1 ]; then
             if [ "$rc" = 0 ]; then
                 od=$(out_dir "$m" "$t"); mkdir -p "$od"
                 ptr=$(ls -t "$od"/run_*.json 2>/dev/null | head -1 || true)
-                echo "${ptr:-}" > "$od/DONE"
+                echo "${ptr:-}" > "$(done_marker "$m" "$t")"
                 printf "%s\t%s\tdone\t%s\n" "$m" "$t" "$mins" >> "$SUMMARY"
                 finish_last "$m" "$t"
             else
