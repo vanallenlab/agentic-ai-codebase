@@ -32,9 +32,12 @@ re-run is the newest run there. GLM cesc pathology_stromal_invasion (main) is al
 already re-run above. Why: timeout = the call hit the 2 h limit; empty_result_bug = KeyError on an empty
 result; oom = the worker ran out of memory.
 
+9 ATAC-only tasks were dropped from this list on 2026-12-02: their original run (one of the list) then
+ended on an API error, so it had no DONE marker and the new-model sessions redo it anyway in their first
+step, with the fixed tool: glm-5-3-flash brca cancertype_annotation, glm-5-3-flash cesc cancersite_annotation, glm-5-3-flash coadread cancersite_annotation, glm-5-3-flash hgsoc clinical_platinum_response, muse-glimmer-30b mm cancertype_annotation, muse-glimmer-30b mm celltype_annotation, glm-5-3-flash paad clinical_survival, glm-5-3-flash skcm cancersite_annotation, glm-5-3-flash ucec molecular_fgfr2.
+
 | Cohort | Model | Arm | Task | Original run | Why |
 |---|---|---|---|---|---|
-| brca | glm-5-3-flash | atac_vision | cancertype_annotation | a23754e64dca (2026-12-02) | timeout |
 | brca | glm-5-3-flash | main | cancertype_annotation | 0a9b9a53caa9 (2026-11-27) | timeout |
 | brca | glm-5-3-flash | main | pancancer_pathology_lymphovascular_invasion | 730223f44942 (2026-11-27) | timeout |
 | brca | muse-spark-open | atac_vision | cancertype_annotation | 797ed13b5ab7 (2026-12-02) | timeout |
@@ -43,7 +46,6 @@ result; oom = the worker ran out of memory.
 | brca | opus-5-5 | atac_vision | molecular_pr_negative | fb63c53afe98 (2026-12-01) | timeout |
 | brca | opus-5-5 | atac_vision | pancancer_pathology_lymphovascular_invasion | 2262a16518e4 (2026-12-01) | timeout |
 | brca | opus-5-5 | main | pathology_mitotic | d3001acddfb9 (2026-11-26) | timeout |
-| cesc | glm-5-3-flash | atac_vision | cancersite_annotation | 677b4b8cd07f (2026-12-02) | timeout |
 | cesc | glm-5-3-flash | main | cancertype_annotation | 9cbb0e261640 (2026-11-27) | timeout |
 | cesc | glm-5-3-flash | main | pancancer_pathology_lymphovascular_invasion | c684f39c2a31 (2026-11-27) | timeout |
 | cesc | kimi-k3-1-pro | main | pancancer_clinical_survival | 2df70af7eeac (2026-11-28) | timeout |
@@ -60,7 +62,6 @@ result; oom = the worker ran out of memory.
 | cesc | opus-5-5 | atac_vision | pancancer_pathology_lymphovascular_invasion | 7db9c20c236d (2026-12-01) | timeout |
 | cesc | opus-5-5 | atac_vision | pathology_histotype | b4fa180f5a8e (2026-12-01) | timeout |
 | cesc | opus-5-5 | atac_vision | pathology_stromal_invasion | 1b3bded2c1bd (2026-12-02) | timeout |
-| coadread | glm-5-3-flash | atac_vision | cancersite_annotation | c5e63e8241c0 (2026-12-02) | timeout |
 | coadread | glm-5-3-flash | main | celltype_annotation | 5fbf54542365 (2026-11-27) | timeout |
 | coadread | muse-spark-open | atac_vision | cancersite_annotation | 438369146820 (2026-12-02) | timeout |
 | coadread | muse-spark-open | atac_vision | cancertype_annotation | f0fa559ce1ac (2026-12-02) | timeout |
@@ -81,7 +82,6 @@ result; oom = the worker ran out of memory.
 | hgsoc | glm-5-3-flash | atac_vision | cancersite_annotation | 807bc93ad6f6 (2026-12-01) | timeout |
 | hgsoc | glm-5-3-flash | atac_vision | cancertype_annotation | 66dac462c5d6 (2026-12-01) | timeout |
 | hgsoc | glm-5-3-flash | atac_vision | celltype_annotation | eb1cfc196ca3 (2026-12-02) | timeout |
-| hgsoc | glm-5-3-flash | atac_vision | clinical_platinum_response | 98e62d63ac8c (2026-12-02) | timeout |
 | hgsoc | glm-5-3-flash | main | clinical_platinum_response | 9fe49b3ba745 (2026-11-27) | timeout |
 | hgsoc | kimi-k3-1-pro | main | clinical_platinum_response | 1ee7bfa9d20a (2026-11-27) | timeout |
 | hgsoc | muse-glimmer-30b | main | cancersite_annotation | 9b2cc52b813b (2026-11-27) | timeout |
@@ -112,8 +112,6 @@ result; oom = the worker ran out of memory.
 | mm | glm-5-3-flash | main | cancertype_annotation | b16f213bf42d (2026-11-26) | timeout |
 | mm | kimi-k3-1-pro | atac_vision | cancertype_annotation | 57410fe2e9a2 (2026-12-02) | timeout |
 | mm | muse-glimmer-30b | atac_vision | cancersite_annotation | ae95f3dbbb84 (2026-12-02) | timeout |
-| mm | muse-glimmer-30b | atac_vision | cancertype_annotation | e420f280fdb7 (2026-12-02) | timeout |
-| mm | muse-glimmer-30b | atac_vision | celltype_annotation | 459f33eeb468 (2026-12-02) | empty_result_bug |
 | mm | muse-glimmer-30b | main | cancertype_annotation | b6bce774a6d9 (2026-11-26) | empty_result_bug |
 | mm | muse-glimmer-30b | main | celltype_annotation | b384093b002b (2026-11-27) | timeout |
 | mm | muse-spark-open | atac_vision | cancersite_annotation | eec7a688268b (2026-12-02) | timeout |
@@ -121,7 +119,6 @@ result; oom = the worker ran out of memory.
 | paad | glm-5-3-flash | atac_vision | cancersite_annotation | 20306d470b00 (2026-12-01) | timeout |
 | paad | glm-5-3-flash | atac_vision | cancertype_annotation | 0ac78a216936 (2026-12-01) | timeout |
 | paad | glm-5-3-flash | atac_vision | celltype_annotation | 1579b00556f0 (2026-12-02) | timeout |
-| paad | glm-5-3-flash | atac_vision | clinical_survival | e1cabc70b7e0 (2026-12-02) | timeout |
 | paad | glm-5-3-flash | main | cancertype_annotation | b34f82d22399 (2026-11-26) | timeout |
 | paad | glm-5-3-flash | main | pancancer_clinical_survival | cebdd306484e (2026-11-27) | timeout |
 | paad | glm-5-3-flash | main | pancancer_pathology_lymphovascular_invasion | 0576dce9dd7a (2026-11-27) | timeout |
@@ -129,7 +126,6 @@ result; oom = the worker ran out of memory.
 | paad | muse-spark-open | atac_vision | cancertype_annotation | 4571ad650a66 (2026-12-02) | timeout |
 | paad | muse-spark-open | atac_vision | pancancer_pathology_histologic_grade | 9df5e456196b (2026-12-02) | timeout |
 | paad | opus-5-5 | atac_vision | clinical_survival | 92ce20d5fd72 (2026-12-01) | timeout |
-| skcm | glm-5-3-flash | atac_vision | cancersite_annotation | 8aad189acf24 (2026-12-02) | timeout |
 | skcm | glm-5-3-flash | main | clinical_survival | 55c2f618f1f9 (2026-11-26) | timeout |
 | skcm | glm-5-3-flash | main | molecular_nras_mutant | 339bd0e2da16 (2026-11-27) | timeout |
 | skcm | glm-5-3-flash | main | pancancer_clinical_survival | 6e870ae306ec (2026-11-27) | timeout |
@@ -145,7 +141,6 @@ result; oom = the worker ran out of memory.
 | ucec | glm-5-3-flash | atac_vision | cancertype_annotation | c4e9e1cf1ce0 (2026-12-01) | timeout |
 | ucec | glm-5-3-flash | atac_vision | celltype_annotation | f937a594ad21 (2026-12-02) | timeout |
 | ucec | glm-5-3-flash | atac_vision | molecular_ctnnb1_wnt | 8158b1d91c1c (2026-12-02) | timeout |
-| ucec | glm-5-3-flash | atac_vision | molecular_fgfr2 | db52a153837b (2026-12-02) | timeout |
 | ucec | glm-5-3-flash | atac_vision | pancancer_molecular_chromosomal_instability | 37f9efa813f1 (2026-12-02) | timeout |
 | ucec | glm-5-3-flash | atac_vision | pancancer_pathology_histologic_grade | 8023a96870ec (2026-12-02) | timeout |
 | ucec | glm-5-3-flash | main | pancancer_pathology_lymphovascular_invasion | c9c3336ca59b (2026-11-27) | timeout |
